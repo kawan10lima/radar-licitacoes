@@ -12,7 +12,7 @@ Uso:  python coletar.py            (coleta completa)
 """
 import argparse, json, os, sys, time, unicodedata, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 API = "https://pncp.gov.br/api/consulta/v1/contratacoes"
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -21,21 +21,22 @@ CACHE = os.path.join(AQUI, "cache")
 MODALIDADES = range(1, 14)
 UFS = "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO".split()
 
+# Palavras separadas por vírgula. Um espaço no início exige começo de palavra (" festa" não pega "manifesta").
 SEGMENTOS = [
-    ("Obras e engenharia", "obra pavimenta reforma construc engenharia asfalt drenagem ponte edifica recapeamento calcamento terraplenagem saneamento"),
-    ("Saúde", "medicament hospital saude odontolog laborator exame enfermagem cirurg farmac vacina clinic medic ortese protese"),
-    ("Alimentação", "aliment merenda refeic hortifrut carne leite panificac lanche cesta basica genero alimenticio cafe agua mineral"),
-    ("TI e telecom", "software informatica computador notebook licenca internet telefon link de dados impressora tecnologia da informacao sistema de gestao nuvem rede logica"),
-    ("Veículos e combustível", "veicul combustiv pneu oleo diesel gasolina onibus transporte escolar automot ambulancia caminhao frota"),
-    ("Limpeza e resíduos", "limpeza higien conservacao zeladoria coleta de lixo residuo dedetiza saneantes"),
-    ("Educação, cultura e eventos", "escolar didatic uniforme evento show festa palco iluminacao sonorizacao cultural esport"),
-    ("Mobiliário e equipamentos", "mobiliario moveis ar condicionado eletrodomest equipamento maquina ferramenta eletroeletr"),
-    ("Mão de obra e serviços gerais", "terceiriz mao de obra vigilancia seguranca recepcion portaria apoio administrativo motorista"),
-    ("Consultoria e assessoria", "consultoria assessoria auditoria capacitacao treinamento curso pericia"),
-    ("Materiais de expediente e gráfica", "expediente escritorio papel grafica impresso material de consumo"),
-    ("Imóveis, locação e leilão", "locacao de imovel aluguel imovel alienacao leilao"),
+    ("Mão de obra e serviços gerais", "terceiriz, mao de obra, vigilancia, recepcion, portaria, apoio administrativo, motorista, postos de trabalho"),
+    ("Obras e engenharia", " obra, pavimenta, reforma, construc, engenharia, asfalt, drenagem, ponte, edifica, recapeamento, calcamento, terraplenagem, saneamento"),
+    ("Saúde", "medicament, hospital, saude, odontolog, laborator, exame, enfermagem, cirurg, farmac, vacina, clinic, medico, medica, ortese, protese"),
+    ("Alimentação", "aliment, merenda, refeic, hortifrut, carne, leite, panificac, lanche, cesta basica, genero alimenticio, cafe, agua mineral"),
+    ("TI e telecom", "software, informatica, computador, notebook, licenca de uso, internet, telefon, link de dados, impressora, tecnologia da informacao, sistema de gestao, sistema integrado, nuvem, rede logica, toner"),
+    ("Veículos e combustível", "veicul, combustiv, pneu, oleo diesel, gasolina, onibus, transporte escolar, automot, ambulancia, caminhao, frota"),
+    ("Limpeza e resíduos", "limpeza, higien, conservacao, zeladoria, coleta de lixo, residuo, dedetiza, saneantes"),
+    ("Educação, cultura e eventos", "escolar, didatic, uniforme, evento, show, festa, palco, iluminacao, sonorizacao, cultural, esport"),
+    ("Mobiliário e equipamentos", "mobiliario, moveis, ar condicionado, eletrodomest, equipamento, maquina, ferramenta, eletroeletr"),
+    ("Consultoria e assessoria", "consultoria, assessoria, auditoria, capacitacao, treinamento, curso, pericia"),
+    ("Materiais de expediente e gráfica", "expediente, escritorio, papel, grafica, impresso, material de consumo"),
+    ("Imóveis, locação e leilão", "locacao de imovel, aluguel, imovel, alienacao, leilao"),
 ]
-SEG_N = [(n, k.split()) for n, k in SEGMENTOS]
+SEG_N = [(n, [x.rstrip() for x in k.split(",")]) for n, k in SEGMENTOS]
 
 
 def sem_acento(s):
@@ -43,7 +44,7 @@ def sem_acento(s):
 
 
 def segmento(obj):
-    t = sem_acento(obj)
+    t = " " + " ".join("".join(c if c.isalnum() else " " for c in sem_acento(obj)).split())
     for nome, kws in SEG_N:
         if any(k in t for k in kws):
             return nome
@@ -84,7 +85,7 @@ def get(url, tentativas=10):
     raise RuntimeError("falhou: " + url)
 
 
-def paginas(base, rotulo):
+def paginas(base, rotulo, cache=True):
     """Baixa todas as páginas de uma consulta, com cache em disco (retoma se cair)."""
     primeira = get(base + "&pagina=1&tamanhoPagina=50")
     if not primeira or not primeira.get("data"):
@@ -95,13 +96,14 @@ def paginas(base, rotulo):
 
     def pag(p):
         arq = os.path.join(CACHE, f"{rotulo}_{p}.json")
-        if os.path.exists(arq):
+        if cache and os.path.exists(arq):
             with open(arq, encoding="utf-8") as f:
                 return json.load(f)
         r = get(base + f"&pagina={p}&tamanhoPagina=50")
         d = (r or {}).get("data", [])
-        with open(arq, "w", encoding="utf-8") as f:
-            json.dump(d, f)
+        if cache:
+            with open(arq, "w", encoding="utf-8") as f:
+                json.dump(d, f)
         return d
 
     faltando = list(range(2, total + 1))
@@ -144,18 +146,85 @@ def enxuto(i, tipo):
     }
 
 
+BRT = timezone(timedelta(hours=-3))
+
+
+def agora():
+    return datetime.now(BRT)
+
+
+def ainda_aberta(r, ref):
+    """Aberta = prazo de proposta ainda não terminou."""
+    if not r.get("enc"):
+        return False
+    try:
+        return datetime.fromisoformat(r["enc"]).replace(tzinfo=BRT) > ref
+    except ValueError:
+        return False
+
+
+def carregar(saida):
+    todos = {}
+    for uf in UFS:
+        arq = os.path.join(saida, f"{uf}.json")
+        if os.path.exists(arq):
+            with open(arq, encoding="utf-8") as f:
+                for r in json.load(f):
+                    todos[r["id"]] = r
+    return todos
+
+
+def novas(saida, dias_diretas):
+    """Modo rápido: só o que foi publicado hoje (e ontem), mesclado aos dados existentes."""
+    todos = carregar(saida)
+    antes = len(todos)
+    ref = agora()
+    ini = (ref - timedelta(days=1)).strftime("%Y%m%d")
+    fim = ref.strftime("%Y%m%d")
+    print(f"Novidades publicadas de {ini} a {fim} (base atual: {antes})", flush=True)
+    novos = 0
+    for m in MODALIDADES:
+        try:
+            for i in paginas(f"{API}/publicacao?dataInicial={ini}&dataFinal={fim}&codigoModalidadeContratacao={m}", f"novas_m{m}", cache=False):
+                r = enxuto(i, "aberta")
+                if ainda_aberta(r, ref):
+                    pass
+                elif m in (8, 9):
+                    r["tipo"] = "direta"
+                else:
+                    continue
+                if r["id"] not in todos:
+                    novos += 1
+                todos[r["id"]] = r
+        except Exception as e:
+            print(f"  modalidade {m} falhou: {e}", flush=True)
+    # tira as que encerraram e as diretas antigas
+    limite = (ref - timedelta(days=dias_diretas)).isoformat()[:19]
+    todos = {k: r for k, r in todos.items()
+             if (r["tipo"] == "aberta" and ainda_aberta(r, ref)) or (r["tipo"] == "direta" and (r["pub"] or "") >= limite)}
+    print(f"{novos} novas; base agora com {len(todos)}", flush=True)
+    return todos
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--modo", choices=["completo", "novas"], default="completo")
     ap.add_argument("--dias", type=int, default=7, help="janela das contratações diretas")
+    ap.add_argument("--saida", default=SAIDA, help="pasta dos JSON")
     a = ap.parse_args()
-    os.makedirs(SAIDA, exist_ok=True)
+    saida = a.saida
+    os.makedirs(saida, exist_ok=True)
     os.makedirs(CACHE, exist_ok=True)
     # limpa cache com mais de 18 h (de coletas anteriores); o resto permite retomar se cair
-    hoje = date.today().strftime("%Y%m%d")
+    hoje = agora().strftime("%Y%m%d")
     for f in os.listdir(CACHE):
         p = os.path.join(CACHE, f)
         if time.time() - os.path.getmtime(p) > 18 * 3600:
             os.remove(p)
+
+    if a.modo == "novas":
+        gravar(novas(saida, a.dias), saida)
+        return
 
     todos = {}
     print("1/2 Contratações com propostas abertas (todas as modalidades)", flush=True)
@@ -167,7 +236,7 @@ def main():
             print(f"  modalidade {m} falhou: {e}", flush=True)
 
     print(f"2/2 Contratações diretas dos últimos {a.dias} dias", flush=True)
-    ini = (date.today() - timedelta(days=a.dias)).strftime("%Y%m%d")
+    ini = (agora() - timedelta(days=a.dias)).strftime("%Y%m%d")
     for m in (8, 9):
         try:
             for i in paginas(f"{API}/publicacao?dataInicial={ini}&dataFinal={hoje}&codigoModalidadeContratacao={m}", f"direta_m{m}_{ini}"):
@@ -175,22 +244,25 @@ def main():
                     todos[i["numeroControlePNCP"]] = enxuto(i, "direta")
         except Exception as e:
             print(f"  diretas modalidade {m} falhou: {e}", flush=True)
+    gravar(todos, saida)
 
+
+def gravar(todos, saida):
     por_uf = {uf: [] for uf in UFS}
     for r in todos.values():
         if r["uf"] in por_uf:
             por_uf[r["uf"]].append(r)
-    resumo = {"geradoEm": datetime.now().isoformat(timespec="minutes"), "total": 0, "ufs": {}}
+    resumo = {"geradoEm": agora().isoformat(timespec="minutes"), "total": 0, "ufs": {}}
     for uf, lst in por_uf.items():
         lst.sort(key=lambda r: r["pub"] or "", reverse=True)
-        with open(os.path.join(SAIDA, f"{uf}.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(saida, f"{uf}.json"), "w", encoding="utf-8") as f:
             json.dump(lst, f, ensure_ascii=False, separators=(",", ":"))
         abertas = sum(1 for r in lst if r["tipo"] == "aberta")
         resumo["ufs"][uf] = {"abertas": abertas, "diretas": len(lst) - abertas, "valor": round(sum(r["val"] or 0 for r in lst if r["tipo"] == "aberta"))}
         resumo["total"] += abertas
-    with open(os.path.join(SAIDA, "resumo.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(saida, "resumo.json"), "w", encoding="utf-8") as f:
         json.dump(resumo, f, ensure_ascii=False)
-    print(f"Pronto: {resumo['total']} abertas, {len(todos) - resumo['total']} diretas. Arquivos em {os.path.abspath(SAIDA)}", flush=True)
+    print(f"Pronto: {resumo['total']} abertas, {len(todos) - resumo['total']} diretas. Arquivos em {os.path.abspath(saida)}", flush=True)
 
 
 if __name__ == "__main__":
