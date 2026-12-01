@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1720">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Mapa de todas as licitações abertas no Brasil: federais, estaduais e municipais, por estado e município.">
+<title>Radar de Licitações — Brasil</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root{--bg:#0f1720;--panel:#16212c;--card:#0f1720;--line:#253545;--txt:#e6edf3;--mut:#8fa3b5;--acc:#2bb673;--acc2:#f5b942;--blue:#4aa3ff;--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px)}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--txt);display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+  header{padding:calc(10px + var(--st)) 16px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header h1{font-size:17px;margin:0}
+  header .sub{color:var(--mut);font-size:12px;margin-top:2px}
+  .kpis{display:flex;gap:8px;margin-left:auto}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:11px;color:var(--mut);white-space:nowrap}
+  .kpi b{display:block;color:var(--txt);font-size:15px;font-variant-numeric:tabular-nums}
+  main{flex:1;display:grid;grid-template-columns:1fr 500px;min-height:0}
+  #mapWrap{position:relative;min-height:0}
+  #map{position:absolute;inset:0;background:#0b1218}
+  aside{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+  .crumbs{padding:10px 14px;border-bottom:1px solid var(--line);font-size:14px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .crumbs a{color:var(--blue);cursor:pointer}
+  .bar{display:flex;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line)}
+  .bar input{flex:1}
+  input,select{width:100%;background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:16px}
+  @media(min-width:901px){input,select{font-size:13px;padding:7px 8px}}
+  .fbtn{background:#22313f;color:var(--txt);border:0;border-radius:8px;padding:0 12px;font-size:13px;cursor:pointer;white-space:nowrap}
+  .fbtn .dot{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--acc);color:#04130b;font-size:11px;margin-left:4px}
+  .filters{padding:8px 14px 10px;border-bottom:1px solid var(--line);display:none;grid-template-columns:1fr 1fr;gap:8px}
+  .filters.on{display:grid}
+  .filters .full{grid-column:1/-1}
+  .filters label{font-size:11px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
+  .chips{display:flex;gap:6px;padding:8px 14px;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{flex:none;border:1px solid var(--line);background:transparent;color:var(--mut);border-radius:99px;padding:6px 11px;font-size:12px;cursor:pointer}
+  .chip.on{background:var(--acc);border-color:var(--acc);color:#04130b;font-weight:600}
+  .progress{height:3px}.progress div{height:100%;width:0;background:var(--acc);transition:width .2s}
+  .status{padding:6px 14px;font-size:12px;color:var(--mut);border-bottom:1px solid var(--line)}
+  #list{overflow:auto;flex:1;padding:8px 10px calc(8px + var(--sb));-webkit-overflow-scrolling:touch}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px 12px;margin-bottom:8px}
+  .tags{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px}
+  .tag{font-size:11px;padding:2px 7px;border-radius:99px;background:#22313f;color:var(--mut)}
+  .tag.F{background:#1d3557;color:#9fd0ff}.tag.E{background:#3d2f12;color:#f5cf7a}.tag.M{background:#163a2a;color:#8fe3b5}.tag.D{background:#3a1f3a;color:#e5a7e5}
+  .tag.prev{background:#2a2540;color:#c3b5ff}.tag.and{background:#123d2a;color:#7ff0b0}.tag.dir{background:#3b2222;color:#ffb0a8}.tag.urg{background:#4a1d1d;color:#ff8f80}
+  .obj{font-size:14px;line-height:1.38;margin:4px 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .org{font-size:12px;color:var(--mut)}
+  .dates{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;font-size:11px;color:var(--mut);margin-top:7px}
+  .dates b{display:block;color:var(--txt);font-size:12px;font-weight:600}
+  .foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:9px;font-size:12px;flex-wrap:wrap}
+  .val{color:var(--acc2);font-weight:700;font-size:13px}
+  .via{color:var(--mut);font-size:11px}
+  .acts{display:flex;gap:6px;margin-top:9px}
+  .btn{background:var(--acc);color:#04130b;border:0;border-radius:8px;padding:9px 12px;font-weight:700;cursor:pointer;font-size:13px;flex:1;text-align:center;text-decoration:none}
+  .btn.sec{background:#22313f;color:var(--txt);font-weight:500;flex:none}
+  .btn.star.on{background:#4a3b12;color:var(--acc2)}
+  .more{display:block;margin:10px auto;background:#22313f;color:var(--txt);border:0;border-radius:8px;padding:10px 16px;cursor:pointer;font-size:13px}
+  .legend{background:rgba(15,23,32,.92);color:var(--txt);padding:7px 9px;border-radius:6px;font-size:11px;line-height:17px}
+  .legend i{display:inline-block;width:14px;height:10px;margin-right:6px}
+  #munChip{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(14px + var(--sb));z-index:900;display:none;background:var(--acc);color:#04130b;border:0;border-radius:99px;padding:11px 18px;font-weight:700;font-size:14px;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+  #modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;z-index:2000;align-items:flex-start;justify-content:center;overflow:auto;padding:30px 12px;-webkit-overflow-scrolling:touch}
+  #modal.on{display:flex}
+  .mbox{background:var(--panel);border:1px solid var(--line);border-radius:12px;max-width:980px;width:100%;padding:20px 22px;position:relative}
+  .mbox h2{font-size:17px;margin:0 34px 8px 0;line-height:1.38}
+  .mbox h3{font-size:14px;margin:18px 0 8px;color:var(--acc2)}
+  .mclose{position:sticky;top:0;float:right;margin:-8px -8px 0 0;background:#22313f;border:0;color:var(--txt);font-size:22px;width:38px;height:38px;border-radius:50%;cursor:pointer;z-index:2}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+  .grid div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:11px;color:var(--mut)}
+  .grid b{display:block;color:var(--txt);font-size:13px;font-weight:500;margin-top:2px;word-break:break-word}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{border-bottom:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}
+  th{color:var(--mut);font-weight:500}
+  td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .docs a{display:block;color:var(--blue);text-decoration:none;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .cta{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .note{font-size:12px;color:var(--mut);line-height:1.55}
+  .tabs{display:none}
+  .empty{color:var(--mut);padding:16px;font-size:13px;line-height:1.5}
+  /* ---------- mobile ---------- */
+  @media(max-width:900px){
+    header{padding:calc(8px + var(--st)) 12px 8px;gap:8px}
+    header .sub{display:none}
+    header h1{font-size:15px}
+    .kpis{margin-left:auto;gap:6px}
+    .kpi{padding:3px 8px}.kpi b{font-size:13px}
+    .kpi.hm{display:none}
+    main{grid-template-columns:1fr;position:relative}
+    #mapWrap,aside{grid-area:1/1;border:0}
+    body.v-list #mapWrap{visibility:hidden}
+    body.v-map aside{display:none}
+    .tabs{display:flex;border-top:1px solid var(--line);background:var(--panel);padding-bottom:var(--sb)}
+    .tabs button{flex:1;background:none;border:0;color:var(--mut);padding:12px 0 11px;font-size:14px;font-weight:600}
+    .tabs button.on{color:var(--acc);box-shadow:inset 0 2px 0 var(--acc)}
+    #list{padding-bottom:10px}
+    #modal{padding:0}
+    .mbox{border-radius:0;min-height:100%;padding:16px 14px calc(24px + var(--sb));border:0}
+    .dates{grid-template-columns:repeat(3,1fr)}
+    .leaflet-control-zoom{display:none}
+  }
+</style>
+</head>
+<body class="v-map">
+<header>
+  <div>
+    <h1>Radar de Licitações</h1>
+    <div class="sub">Licitações federais, estaduais e municipais com propostas abertas ou a abrir, mais as contratações diretas recentes · <span id="gerado">—</span></div>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><b id="kTotal">—</b>abertas no BR</div>
+    <div class="kpi"><b id="kSel">—</b>na seleção</div>
+    <div class="kpi hm"><b id="kVal">—</b>valor estimado</div>
+  </div>
+</header>
+<main>
+  <div id="mapWrap"><div id="map"></div><button id="munChip"></button></div>
+  <aside>
+    <div class="crumbs" id="crumbs"></div>
+    <div class="bar">
+      <input id="fTxt" type="search" placeholder="Buscar: merenda, asfalto, software, CNPJ…" enterkeyhint="search">
+      <button class="fbtn" id="fToggle">Filtros<span class="dot" id="fCount" style="display:none"></span></button>
+    </div>
+    <div class="chips" id="chipsTipo">
+      <button class="chip on" data-v="abertas">Todas abertas</button>
+      <button class="chip" data-v="and">Recebendo propostas</button>
+      <button class="chip" data-v="prev">Previstas</button>
+      <button class="chip" data-v="urg">Encerram em 3 dias</button>
+      <button class="chip" data-v="dir">Contratações diretas</button>
+      <button class="chip" data-v="fav">★ Salvas</button>
+    </div>
+    <div class="filters" id="filters">
+      <label>Esfera<select id="fEsf"><option value="">Todas</option><option value="F">Federal</option><option value="E">Estadual</option><option value="M">Municipal</option><option value="D">Distrital</option></select></label>
+      <label>Modalidade<select id="fMod"><option value="">Todas</option></select></label>
+      <label>Segmento<select id="fSeg"><option value="">Todos</option></select></label>
+      <label>Portal de origem<select id="fPortal"><option value="">Todos</option></select></label>
+      <label>Publicada<select id="fPub"><option value="">Qualquer data</option><option value="1">Hoje</option><option value="2">Desde ontem</option><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select></label>
+      <label>Valor estimado<select id="fVal"><option value="">Qualquer valor</option><option value="0-80000">Até R$ 80 mil (exclusivo ME/EPP)</option><option value="80000-500000">R$ 80 mil a 500 mil</option><option value="500000-5000000">R$ 500 mil a 5 milhões</option><option value="5000000-">Acima de R$ 5 milhões</option></select></label>
+      <label class="full">Ordenar por<select id="fOrd"><option value="pub">Publicação mais recente</option><option value="enc">Prazo terminando primeiro</option><option value="abe">Abertura mais próxima</option><option value="val">Maior valor estimado</option></select></label>
+      <button class="more full" id="fClear" style="margin:0">Limpar filtros</button>
+    </div>
+    <div class="progress"><div id="prog"></div></div>
+    <div class="status" id="status">Toque em um estado no mapa.</div>
+    <div id="list"><div class="empty">Escolha um estado no mapa para ver as licitações. Depois toque em um município para filtrar só ele.</div></div>
+  </aside>
+</main>
+<nav class="tabs"><button data-v="map" class="on">🗺️ Mapa</button><button data-v="list">📋 Lista <span id="tabN"></span></button></nav>
+<div id="modal"><div class="mbox"><button class="mclose" onclick="closeModal()" aria-label="Fechar">×</button><div id="mcontent"></div></div></div>
+<script>
+const PNCP = 'https://pncp.gov.br/api/pncp/v1/orgaos';
+const IBGE = 'https://servicodados.ibge.gov.br/api/v3/malhas';
+const UFS = {11:'RO',12:'AC',13:'AM',14:'RR',15:'PA',16:'AP',17:'TO',21:'MA',22:'PI',23:'CE',24:'RN',25:'PB',26:'PE',27:'AL',28:'SE',29:'BA',31:'MG',32:'ES',33:'RJ',35:'SP',41:'PR',42:'SC',43:'RS',50:'MS',51:'MT',52:'GO',53:'DF'};
+const UFNOME = {RO:'Rondônia',AC:'Acre',AM:'Amazonas',RR:'Roraima',PA:'Pará',AP:'Amapá',TO:'Tocantins',MA:'Maranhão',PI:'Piauí',CE:'Ceará',RN:'Rio Grande do Norte',PB:'Paraíba',PE:'Pernambuco',AL:'Alagoas',SE:'Sergipe',BA:'Bahia',MG:'Minas Gerais',ES:'Espírito Santo',RJ:'Rio de Janeiro',SP:'São Paulo',PR:'Paraná',SC:'Santa Catarina',RS:'Rio Grande do Sul',MS:'Mato Grosso do Sul',MT:'Mato Grosso',GO:'Goiás',DF:'Distrito Federal'};
+const ESF = {F:'Federal',E:'Estadual',M:'Municipal',D:'Distrital',N:'Não informada'};
+const $ = id => document.getElementById(id);
+const isMobile = () => matchMedia('(max-width:900px)').matches;
+const fmtN = n => (n||0).toLocaleString('pt-BR');
+const fmtR = v => v==null ? 'Valor não informado' : v.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
+const fmtR2 = v => v==null ? '—' : v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const fmtD = s => s ? new Date(s).toLocaleDateString('pt-BR') : '—';
+const fmtDH = s => s ? new Date(s).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}) : '—';
+const esc = s => String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const norm = s => (s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+
+const st = { uf:null, mun:null, munNome:null, items:[], cache:{}, resumo:null, shown:40, token:0, tipo:'abertas', favs:JSON.parse(localStorage.getItem('radarFavs')||'{}') };
+const NOW = Date.now();
+
+// ---------- mapa ----------
+const map = L.map('map',{zoomSnap:.25,tap:true}).setView([-14.5,-52],4);
+map.attributionControl.setPrefix('Malhas: IBGE · Dados: PNCP');
+let ufLayer, munLayer;
+const scale = ['#1b2a37','#1d4d3a','#21704a','#2b9359','#44b86c','#7fd98e','#c4f2b3'];
+const colorFor = (v,max) => !v ? scale[0] : scale[Math.min(scale.length-1,1+Math.floor(Math.log(v)/Math.log(max+1)*(scale.length-1)))];
+const legend = L.control({position:'bottomleft'}); legend.onAdd=()=>{const d=L.DomUtil.create('div','legend');d.id='legend';return d;}; legend.addTo(map);
+const setLegend = (max,label) => { const s=[0,1,Math.max(2,Math.round(Math.sqrt(max))),max]; $('legend').innerHTML=`<b>${label}</b><br>`+s.map(x=>`<i style="background:${colorFor(x,max)}"></i>${fmtN(x)}`).join('<br>'); };
+const getJSON = async (u,tries=3) => { for(let t=0;t<tries;t++){ try{ const r=await fetch(u); if(r.ok) return await r.json(); if(r.status<500) throw new Error('HTTP '+r.status);}catch(e){ if(t===tries-1) throw e; } await new Promise(z=>setTimeout(z,700*(t+1))); } };
+
+async function init(){
+  const [geo,resumo] = await Promise.all([
+    getJSON(`${IBGE}/paises/BR?formato=application/vnd.geo%2Bjson&intrarregiao=UF&qualidade=minima`),
+    getJSON('data/resumo.json').catch(()=>null)]);
+  st.resumo = resumo || {ufs:{}};
+  if(resumo){ $('kTotal').textContent=fmtN(resumo.total); $('gerado').textContent='atualizado em '+new Date(resumo.geradoEm).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}); }
+  const cnt = uf => st.resumo.ufs[uf]?.abertas||0;
+  const max = Math.max(1,...Object.keys(UFNOME).map(cnt));
+  ufLayer = L.geoJSON(geo,{style:f=>({color:'#0f1720',weight:1,fillColor:colorFor(cnt(UFS[f.properties.codarea]),max),fillOpacity:.92}),onEachFeature:(f,l)=>{
+    const uf=UFS[f.properties.codarea]; f.properties.uf=uf;
+    l.bindTooltip(()=>`<b>${UFNOME[uf]}</b><br>${fmtN(cnt(uf))} licitações abertas<br>${fmtR(st.resumo.ufs[uf]?.valor)}`,{sticky:true});
+    l.on({click:()=>openUF(uf),mouseover:e=>{ if(!isMobile()) e.target.setStyle({weight:2.5,color:'#fff'}); },mouseout:e=>e.target.setStyle({weight:1,color:'#0f1720'})});
+  }}).addTo(map);
+  map.fitBounds(ufLayer.getBounds());
+  setLegend(max,'Licitações abertas por estado');
+  renderCrumbs();
+  const h=location.hash.slice(1).toUpperCase(); if(UFNOME[h]) openUF(h);
+}
+
+async function openUF(uf){
+  st.uf=uf; st.mun=null; st.munNome=null; st.shown=40; const token=++st.token;
+  history.replaceState(null,'','#'+uf);
+  renderCrumbs(); $('munChip').style.display='none';
+  if(munLayer){ map.removeLayer(munLayer); munLayer=null; }
+  ufLayer.setStyle(f=>({fillOpacity:f.properties.uf===uf?0:.25}));
+  ufLayer.eachLayer(l=>{ if(l.feature.properties.uf===uf) map.fitBounds(l.getBounds(),{padding:[16,16]}); });
+  $('status').textContent=`Carregando ${UFNOME[uf]}…`; $('prog').style.width='40%';
+  const [geo,items] = await Promise.all([
+    getJSON(`${IBGE}/estados/${uf}?formato=application/vnd.geo%2Bjson&intrarregiao=municipio&qualidade=minima`),
+    st.cache[uf] ? Promise.resolve(st.cache[uf]) : getJSON(`data/${uf}.json`),
+    loadMunNames(uf)]);
+  if(token!==st.token) return;
+  st.cache[uf]=items; st.items=items; $('prog').style.width='0';
+  munLayer = L.geoJSON(geo,{style:()=>({color:'#0f1720',weight:.6,fillColor:scale[0],fillOpacity:.92}),onEachFeature:(f,l)=>{
+    const c=f.properties.codarea;
+    l.bindTooltip(()=>`<b>${munNames[c]||'Município'}</b><br>${fmtN(st.munCounts?.[c])} licitações`,{sticky:true});
+    l.on({click:()=>openMun(c,l),mouseover:e=>{ if(!isMobile()) e.target.setStyle({weight:2,color:'#fff'}); },mouseout:e=>e.target.setStyle(st.mun===c?{weight:2.5,color:'#f5b942'}:{weight:.6,color:'#0f1720'})});
+  }}).addTo(map);
+  fillSelects(); refresh();
+  if(isMobile()) showChip(`Ver ${fmtN(filtered().length)} licitações em ${uf}`);
+}
+let munNames={}; const munCache={};
+async function loadMunNames(uf){ if(!munCache[uf]){ const r=await getJSON(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf}/municipios`).catch(()=>[]); munCache[uf]=Object.fromEntries(r.map(x=>[String(x.id),x.nome])); } munNames=munCache[uf]; }
+function openMun(cod,layer){
+  st.mun=cod; st.munNome=munNames[cod]||'Município'; st.shown=40;
+  munLayer.eachLayer(l=>l.setStyle({weight:.6,color:'#0f1720'}));
+  layer.setStyle({weight:2.5,color:'#f5b942'}); layer.bringToFront();
+  map.fitBounds(layer.getBounds(),{maxZoom:10,padding:[40,40]});
+  renderCrumbs(); refresh();
+  if(isMobile()) showChip(`Ver ${fmtN(filtered().length)} licitações em ${st.munNome}`);
+}
+function showChip(t){ const c=$('munChip'); c.textContent=t+' →'; c.style.display='block'; }
+$('munChip').onclick=()=>setView('list');
+function renderCrumbs(){
+  const c=$('crumbs'); c.innerHTML='';
+  const a=(t,fn)=>{const e=document.createElement('a');e.textContent=t;e.onclick=fn;return e;}, b=t=>Object.assign(document.createElement('b'),{textContent:t});
+  c.append(st.uf?a('Brasil',goBrasil):b('Brasil'));
+  if(st.uf){ c.append(' › ', st.mun?a(UFNOME[st.uf],()=>openUF(st.uf)):b(UFNOME[st.uf])); }
+  if(st.mun){ c.append(' › ', b(st.munNome)); }
+}
+function goBrasil(){
+  st.uf=null; st.mun=null; st.token++; st.items=[]; history.replaceState(null,'',location.pathname);
+  if(munLayer){map.removeLayer(munLayer);munLayer=null;} ufLayer.setStyle({fillOpacity:.92}); map.fitBounds(ufLayer.getBounds());
+  const max=Math.max(1,...Object.values(st.resumo.ufs).map(u=>u.abertas)); setLegend(max,'Licitações abertas por estado');
+  $('list').innerHTML='<div class="empty">Escolha um estado no mapa para ver as licitações.</div>'; $('kSel').textContent='—'; $('kVal').textContent='—'; $('tabN').textContent=''; $('munChip').style.display='none';
+  $('status').textContent='Toque em um estado no mapa.'; renderCrumbs(); setView('map');
+}
+
+// ---------- filtros ----------
+const sit = i => i.tipo==='direta' ? 'dir' : (i.abe && new Date(i.abe) > NOW ? 'prev' : 'and');
+const urgente = i => i.tipo!=='direta' && i.enc && (new Date(i.enc)-NOW) < 3*864e5;
+function fillSelects(){
+  const opts=(id,key,all)=>{ const s=$(id),cur=s.value,n={}; st.items.forEach(i=>{const k=i[key]||'Não informado';n[k]=(n[k]||0)+1;});
+    s.innerHTML=`<option value="">${all}</option>`+Object.keys(n).sort((a,b)=>n[b]-n[a]).map(k=>`<option value="${esc(k)}">${esc(k)} (${fmtN(n[k])})</option>`).join(''); s.value=n[cur]?cur:''; };
+  opts('fMod','mod','Todas'); opts('fSeg','seg','Todos'); opts('fPortal','portal','Todos');
+}
+const FIDS=['fEsf','fMod','fSeg','fPortal','fPub','fVal'];
+function filtered(ignoreMun){
+  const q=norm($('fTxt').value.trim()), esf=$('fEsf').value, mod=$('fMod').value, seg=$('fSeg').value, por=$('fPortal').value, pub=+$('fPub').value, val=$('fVal').value, t=st.tipo;
+  const since = pub ? (()=>{const d=new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate()-(pub-1)); return +d;})() : 0;
+  const [vmin,vmax] = val ? val.split('-').map(x=>x===''?null:+x) : [null,null];
+  const qd=q.replace(/\D/g,'');
+  return st.items.filter(i=>{
+    const s=sit(i);
+    if(t==='abertas' && s==='dir') return false;
+    if(t==='and' && s!=='and') return false;
+    if(t==='prev' && s!=='prev') return false;
+    if(t==='dir' && s!=='dir') return false;
+    if(t==='urg' && !urgente(i)) return false;
+    if(t==='fav' && !st.favs[i.id]) return false;
+    if(!ignoreMun && st.mun && i.ibge!==st.mun) return false;
+    if(esf && i.esf!==esf) return false;
+    if(mod && (i.mod||'Não informado')!==mod) return false;
+    if(seg && i.seg!==seg) return false;
+    if(por && (i.portal||'Não informado')!==por) return false;
+    if(since && new Date(i.pub) < since) return false;
+    if(vmin!=null && (i.val??-1) < vmin) return false;
+    if(vmax!=null && (i.val==null || i.val > vmax)) return false;
+    if(q){ if(qd.length>=8 && (i.cnpj||'').includes(qd)) return true; if(!(i._t||(i._t=norm(i.obj+' '+i.org+' '+i.uni+' '+i.mun+' '+i.num+' '+i.proc))).includes(q)) return false; }
+    return true;
+  });
+}
+function refresh(){
+  if(!st.uf) return;
+  const n=FIDS.filter(id=>$(id).value).length; $('fCount').style.display=n?'inline-block':'none'; $('fCount').textContent=n;
+  const all=filtered(false);
+  const key={pub:i=>-new Date(i.pub),enc:i=>i.enc?+new Date(i.enc):9e15,abe:i=>i.abe?+new Date(i.abe):9e15,val:i=>-(i.val||0)}[$('fOrd').value];
+  all.sort((a,b)=>key(a)-key(b));
+  $('kSel').textContent=fmtN(all.length); $('tabN').textContent='('+fmtN(all.length)+')';
+  $('kVal').textContent=fmtR(all.reduce((s,i)=>s+(i.val||0),0));
+  const prev=all.filter(i=>sit(i)==='prev').length, dir=all.filter(i=>sit(i)==='dir').length;
+  $('status').textContent=`${fmtN(all.length)} em ${st.mun?st.munNome:UFNOME[st.uf]}`+(st.tipo==='dir'?' · contratações diretas publicadas nos últimos dias':` · ${fmtN(all.length-prev-dir)} recebendo propostas · ${fmtN(prev)} previstas`);
+  if(munLayer){ const mc={}; filtered(true).forEach(i=>{ if(i.ibge) mc[i.ibge]=(mc[i.ibge]||0)+1; }); st.munCounts=mc; const max=Math.max(1,...Object.values(mc)); munLayer.setStyle(f=>({fillColor:colorFor(mc[f.properties.codarea],max)})); setLegend(max,'Licitações por município'); }
+  const list=$('list');
+  list.innerHTML=all.slice(0,st.shown).map(card).join('') || `<div class="empty">Nenhuma licitação com esses filtros${st.tipo==='fav'?'. Toque em ☆ em uma licitação para salvá-la aqui':''}.</div>`;
+  if(all.length>st.shown){ const b=document.createElement('button'); b.className='more'; b.textContent=`Mostrar mais (${fmtN(all.length-st.shown)} restantes)`; b.onclick=()=>{st.shown+=40;refresh();}; list.append(b); }
+}
+function card(i){
+  const s=sit(i), lbl={prev:'Prevista',and:'Recebendo propostas',dir:'Contratação direta'}[s];
+  const dias = i.enc ? Math.ceil((new Date(i.enc)-NOW)/864e5) : null;
+  return `<div class="card">
+    <div class="tags"><span class="tag ${s}">${lbl}</span>${urgente(i)?`<span class="tag urg">Encerra ${dias<=0?'hoje':dias===1?'amanhã':'em '+dias+' dias'}</span>`:''}<span class="tag ${i.esf}">${ESF[i.esf]||'—'}</span><span class="tag">${esc(i.mod)}</span><span class="tag">${esc(i.seg)}</span></div>
+    <div class="obj">${esc(i.obj)}</div>
+    <div class="org">${esc(i.org)} · ${esc(i.mun)}/${esc(i.uf)}</div>
+    <div class="dates"><div>Publicada<b>${fmtD(i.pub)}</b></div><div>Abertura<b>${fmtDH(i.abe)}</b></div><div>Encerramento<b>${fmtDH(i.enc)}</b></div></div>
+    <div class="foot"><span class="val">${fmtR(i.val)}</span><span class="via">via ${esc(i.portal||'—')}</span></div>
+    <div class="acts"><button class="btn" data-open="${esc(i.id)}">Ver tudo para participar</button><button class="btn sec star ${st.favs[i.id]?'on':''}" data-fav="${esc(i.id)}" aria-label="Salvar">${st.favs[i.id]?'★':'☆'}</button></div>
+  </div>`;
+}
+$('list').addEventListener('click',e=>{
+  const o=e.target.closest('[data-open]'); if(o) return openDetail(o.dataset.open);
+  const f=e.target.closest('[data-fav]'); if(f){ const id=f.dataset.fav; if(st.favs[id]) delete st.favs[id]; else st.favs[id]=1; localStorage.setItem('radarFavs',JSON.stringify(st.favs)); f.classList.toggle('on'); f.textContent=st.favs[id]?'★':'☆'; if(st.tipo==='fav') refresh(); }
+});
+$('chipsTipo').addEventListener('click',e=>{ const c=e.target.closest('.chip'); if(!c) return; document.querySelectorAll('#chipsTipo .chip').forEach(x=>x.classList.toggle('on',x===c)); st.tipo=c.dataset.v; st.shown=40; refresh(); });
+$('fToggle').onclick=()=>$('filters').classList.toggle('on');
+$('fClear').onclick=()=>{ FIDS.forEach(id=>$(id).value=''); $('fTxt').value=''; st.shown=40; refresh(); };
+let deb; ['fTxt',...FIDS,'fOrd'].forEach(id=>$(id).addEventListener(id==='fTxt'?'input':'change',()=>{clearTimeout(deb);deb=setTimeout(()=>{st.shown=40;refresh();$('list').scrollTop=0;},220);}));
+
+// ---------- abas mobile ----------
+function setView(v){ document.body.className='v-'+v; document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===v)); if(v==='map') setTimeout(()=>map.invalidateSize(),50); else $('munChip').style.display='none'; }
+document.querySelector('.tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) setView(b.dataset.v); });
+addEventListener('resize',()=>map.invalidateSize());
+
+// ---------- detalhe completo ----------
+function openDetail(id){
+  const i=st.items.find(x=>x.id===id); if(!i) return;
+  const base=`${PNCP}/${i.cnpj}/compras/${i.ano}/${i.seq}`, pncp=`https://pncp.gov.br/app/editais/${i.cnpj}/${i.ano}/${i.seq}`;
+  const cnpjF=(i.cnpj||'').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');
+  const f=(k,v)=>`<div>${k}<b>${v==null||v===''?'—':v}</b></div>`;
+  const s=sit(i);
+  $('mcontent').innerHTML=`
+    <div class="tags"><span class="tag ${s}">${{prev:'Prevista — propostas ainda não abriram',and:'Recebendo propostas',dir:'Contratação direta'}[s]}</span><span class="tag ${i.esf}">${ESF[i.esf]}</span><span class="tag">${esc(i.mod)}</span><span class="tag">${esc(i.seg)}</span></div>
+    <h2>${esc(i.obj)}</h2>
+    <div class="cta">
+      ${i.link?`<a class="btn" href="${esc(i.link)}" target="_blank" rel="noopener">Enviar proposta no portal de origem ↗</a>`:''}
+      <a class="btn ${i.link?'sec':''}" href="${pncp}" target="_blank" rel="noopener">Abrir no PNCP ↗</a>
+      ${i.enc&&s!=='dir'?`<button class="btn sec" id="icsBtn">📅 Pôr na agenda</button>`:''}
+      <button class="btn sec" id="shareBtn">Compartilhar</button>
+    </div>
+    <h3>Prazos</h3>
+    <div class="grid">${f('Publicada no PNCP',fmtDH(i.pub))}${f('Abertura das propostas',fmtDH(i.abe))}${f('Encerramento das propostas',fmtDH(i.enc))}${f('Última atualização',fmtDH(i.atu))}</div>
+    <h3>Identificação</h3>
+    <div class="grid">${f('Nº da compra / ano',esc(i.num)+'/'+i.ano)}${f('Processo',esc(i.proc))}${f('Nº de controle PNCP',esc(i.id))}${f('Modalidade',esc(i.mod))}${f('Modo de disputa',esc(i.disp))}${f('Instrumento',esc(i.inst))}${f('Registro de preços',i.srp?'Sim':'Não')}${f('Valor total estimado',fmtR(i.val))}${f('Amparo legal',esc(i.amp))}${f('Portal de origem',esc(i.portal))}${f('Situação',esc(i.sit))}</div>
+    <h3>Órgão comprador</h3>
+    <div class="grid">${f('Órgão',esc(i.org))}${f('CNPJ',cnpjF)}${f('Unidade',esc((i.cuni?i.cuni+' — ':'')+(i.uni||'')))}${f('Município/UF',esc(i.mun)+'/'+esc(i.uf))}${f('Esfera',ESF[i.esf])}${f('Poder',{E:'Executivo',L:'Legislativo',J:'Judiciário'}[i.pod]||'—')}</div>
+    ${i.info?`<h3>Informação complementar</h3><p class="note">${esc(i.info)}</p>`:''}
+    <h3>Documentos (edital, termo de referência, anexos)</h3><div class="docs" id="mdocs"><p class="note">Carregando do PNCP…</p></div>
+    <h3>Itens</h3><div id="mitens"><p class="note">Carregando do PNCP…</p></div>
+    <h3>Como participar</h3>
+    <p class="note">1. Baixe e leia o edital e o termo de referência: habilitação, documentos exigidos, garantia, amostras, visita técnica.<br>
+    2. Cadastre-se no portal de origem (<b>${esc(i.portal||'indicado no edital')}</b>). Em compras federais, também no SICAF/Compras.gov.br.<br>
+    3. Envie a proposta e os documentos de habilitação antes do encerramento: <b>${fmtDH(i.enc)}</b>.<br>
+    4. Pedidos de esclarecimento e impugnação: até 3 dias úteis antes da abertura (art. 164 da Lei 14.133/2021), salvo se o edital disser outra coisa.<br>
+    5. Itens com benefício "exclusiva ME/EPP" só aceitam micro e pequenas empresas.</p>`;
+  $('modal').classList.add('on'); $('modal').scrollTop=0; history.pushState({m:1},'');
+  const ics=$('icsBtn'); if(ics) ics.onclick=()=>baixarICS(i);
+  $('shareBtn').onclick=()=>{ const d={title:'Licitação: '+i.obj.slice(0,80),text:`${i.obj.slice(0,140)} — ${i.org} (${i.mun}/${i.uf}). Encerra ${fmtDH(i.enc)}.`,url:pncp}; if(navigator.share) navigator.share(d).catch(()=>{}); else { navigator.clipboard?.writeText(d.text+' '+pncp); $('shareBtn').textContent='Link copiado'; } };
+  const falha = id => $(id).innerHTML=`<p class="note">O PNCP não respondeu agora. <a href="${pncp}" target="_blank" rel="noopener" style="color:var(--blue)">Abra direto no PNCP ↗</a></p>`;
+  getJSON(base+'/arquivos').then(a=>{ a=(a||[]).filter(d=>d.statusAtivo!==false);
+    $('mdocs').innerHTML=a.length?a.map(d=>`<a href="${esc(d.url)}" target="_blank" rel="noopener">📄 ${esc(d.tipoDocumentoNome)}: ${esc(d.titulo)} <span style="color:var(--mut)">(${fmtD(d.dataPublicacaoPncp)})</span></a>`).join(''):'<p class="note">Nenhum documento no PNCP. Veja no portal de origem.</p>'; }).catch(()=>falha('mdocs'));
+  (async()=>{ const it=[]; for(let p=1;p<=20;p++){ const r=await getJSON(`${base}/itens?pagina=${p}&tamanhoPagina=50`); if(!r||!r.length) break; it.push(...r); if(r.length<50) break; }
+    $('mitens').innerHTML=it.length?`<div style="overflow:auto"><table><tr><th>#</th><th>Descrição</th><th class="n">Qtd</th><th>Un.</th><th class="n">Valor unit.</th><th class="n">Valor total</th><th>Benefício</th></tr>`+it.map(t=>`<tr><td>${t.numeroItem}</td><td>${esc(t.descricao)}<br><span style="color:var(--mut)">${esc(t.materialOuServicoNome)} · ${esc(t.criterioJulgamentoNome)}</span></td><td class="n">${(t.quantidade??0).toLocaleString('pt-BR')}</td><td>${esc(t.unidadeMedida)}</td><td class="n">${t.orcamentoSigiloso?'sigiloso':fmtR2(t.valorUnitarioEstimado)}</td><td class="n">${t.orcamentoSigiloso?'sigiloso':fmtR2(t.valorTotal)}</td><td>${esc(t.tipoBeneficioNome)}</td></tr>`).join('')+'</table></div>':'<p class="note">Itens não informados no PNCP.</p>';
+  })().catch(()=>falha('mitens'));
+}
+function baixarICS(i){
+  const dt=d=>new Date(d).toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
+  const end=new Date(i.enc), ini=new Date(+end-3600e3);
+  const txt=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Radar de Licitacoes//PT','BEGIN:VEVENT',`UID:${i.id}@radar`,`DTSTAMP:${dt(new Date())}`,`DTSTART:${dt(ini)}`,`DTEND:${dt(end)}`,
+    `SUMMARY:Encerra licitação: ${i.obj.slice(0,60).replace(/[,;\n]/g,' ')}`,`DESCRIPTION:${(i.org+' - '+i.mun+'/'+i.uf+' - https://pncp.gov.br/app/editais/'+i.cnpj+'/'+i.ano+'/'+i.seq).replace(/[,;\n]/g,' ')}`,
+    'BEGIN:VALARM','TRIGGER:-P1D','ACTION:DISPLAY','DESCRIPTION:Licitação encerra amanhã','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type:'text/calendar'})); a.download='licitacao.ics'; a.click();
+}
+function closeModal(){ if($('modal').classList.contains('on')){ $('modal').classList.remove('on'); if(history.state?.m) history.back(); } }
+addEventListener('popstate',()=>$('modal').classList.remove('on'));
+$('modal').addEventListener('click',e=>{ if(e.target.id==='modal') closeModal(); });
+addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
+
+init().catch(e=>{$('status').textContent='Erro ao carregar o mapa: '+e.message;});
+</script>
+</body>
+</html>
