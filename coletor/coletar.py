@@ -260,6 +260,13 @@ def gravar(todos, saida):
         abertas = sum(1 for r in lst if r["tipo"] == "aberta")
         resumo["ufs"][uf] = {"abertas": abertas, "diretas": len(lst) - abertas, "valor": round(sum(r["val"] or 0 for r in lst if r["tipo"] == "aberta"))}
         resumo["total"] += abertas
+    # novas.json: abertas publicadas nos últimos 7 dias (aba "Do dia" e sino de novidades)
+    limite = (agora() - timedelta(days=7)).replace(hour=0, minute=0).isoformat()[:19]
+    novas_lst = sorted((r for r in todos.values() if r["tipo"] == "aberta" and (r["pub"] or "") >= limite),
+                       key=lambda r: r["pub"] or "", reverse=True)
+    with open(os.path.join(saida, "novas.json"), "w", encoding="utf-8") as f:
+        json.dump(novas_lst, f, ensure_ascii=False, separators=(",", ":"))
+    resumo["novas"] = len(novas_lst)
     with open(os.path.join(saida, "resumo.json"), "w", encoding="utf-8") as f:
         json.dump(resumo, f, ensure_ascii=False)
     print(f"Pronto: {resumo['total']} abertas, {len(todos) - resumo['total']} diretas. Arquivos em {os.path.abspath(saida)}", flush=True)
