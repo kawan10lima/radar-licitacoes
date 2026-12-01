@@ -2,8 +2,8 @@ name: Atualizar licitações
 
 on:
   schedule:
-    - cron: "0 6 * * *"        # coleta completa: todo dia às 03:00 (Brasília)
-    - cron: "*/30 * * * *"     # novidades: a cada 30 minutos
+    - cron: "17 6 * * *"       # coleta completa: todo dia às 03:17 (Brasília)
+    - cron: "7,37 * * * *"     # novidades: a cada 30 minutos (minutos 07 e 37)
   workflow_dispatch:
     inputs:
       modo:
@@ -34,7 +34,7 @@ jobs:
       - name: Definir modo
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then MODO="${{ inputs.modo }}";
-          elif [ "${{ github.event.schedule }}" = "0 6 * * *" ]; then MODO=completo;
+          elif [ "${{ github.event.schedule }}" = "17 6 * * *" ]; then MODO=completo;
           else MODO=novas; fi
           echo "MODO=$MODO" >> $GITHUB_ENV
           echo "Modo: $MODO"
