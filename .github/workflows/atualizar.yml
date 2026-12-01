@@ -1,0 +1,58 @@
+name: Atualizar licitações
+
+on:
+  schedule:
+    - cron: "0 6 * * *"   # todo dia às 03:00 (horário de Brasília)
+  workflow_dispatch:        # botão "Run workflow" para rodar na hora
+
+concurrency:
+  group: atualizar
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  coletar-e-publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Coletar dados do PNCP
+        run: python -u coletor/coletar.py --dias 7
+
+      - name: Conferir se veio dado
+        run: |
+          python - <<'EOF'
+          import json, sys
+          r = json.load(open("site/data/resumo.json", encoding="utf-8"))
+          print("Abertas:", r["total"])
+          if r["total"] < 1000:
+              sys.exit("Poucos registros, coleta provavelmente falhou. Não vou publicar.")
+          EOF
+
+      - name: Publicar na Netlify
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: npx --yes netlify-cli deploy --prod --dir site --no-build --message "Atualização automática $(date +'%d/%m %H:%M')"
+
+      # Registra a data da última coleta no repositório.
+      # Isso também evita que o GitHub desligue o agendamento por "inatividade" (60 dias).
+      - name: Registrar última atualização
+        run: |
+          cp site/data/resumo.json ultima-atualizacao.json
+          git config user.name "radar-bot"
+          git config user.email "radar-bot@users.noreply.github.com"
+          git add ultima-atualizacao.json
+          git commit -m "Coleta de $(date +'%d/%m/%Y')" || echo "nada a registrar"
+          git push
